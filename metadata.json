@@ -1,0 +1,5 @@
+{
+  "name": "VG Energy Asset Register",
+  "description": "A comprehensive asset management dashboard for VG Energy with real-time tracking, maintenance alerts, and location-based filtering.",
+  "requestFramePermissions": []
+}
