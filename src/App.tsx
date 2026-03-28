@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { 
   Search, 
   Menu, 
@@ -22,6 +23,7 @@ import {
   MoreHorizontal, 
   X, 
   ChevronRight, 
+  ChevronLeft,
   Trash2, 
   Edit3, 
   Download, 
@@ -34,11 +36,23 @@ import {
   Info,
   ChevronDown,
   Sun,
-  Moon
+  Moon,
+  QrCode,
+  History,
+  ArrowUpRight,
+  ArrowDownLeft
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 // --- Types ---
+interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  action: 'Created' | 'Updated' | 'Checked Out' | 'Checked In' | 'Status Change' | 'Location Change' | 'Maintenance';
+  user: string;
+  details: string;
+}
+
 interface Asset {
   id: string;
   name: string;
@@ -55,9 +69,12 @@ interface Asset {
   nextMaint: string;
   supplier: string;
   notes: string;
+  history: HistoryEntry[];
+  lastCheckedOut?: string;
+  lastCheckedIn?: string;
 }
 
-type View = 'dashboard' | 'assets';
+type View = 'dashboard' | 'assets' | 'staff';
 
 // --- Constants ---
 const CATEGORIES = [
@@ -73,25 +90,35 @@ const STATUSES = ['Active', 'Under Repair', 'Disposed', 'Missing'];
 const CONDITIONS = ['Excellent', 'Good', 'Fair', 'Poor'];
 
 const INITIAL_ASSETS: Asset[] = [
-  { id:'VGA-0001', name:'Dell Latitude 5520 Laptop', category:'IT & Technology', location:'Abuja', serial:'DL-552-ABJ-01', assigned:'Paul Tom', purchaseDate:'2023-03-15', cost:1200, status:'Active', condition:'Good', warranty:'2026-03-15', lastMaint:'2024-09-01', nextMaint:'2025-03-01', supplier:'Zinox Technologies', notes:'Primary laptop for MD.' },
-  { id:'VGA-0002', name:'HP LaserJet Pro Printer', category:'IT & Technology', location:'Abuja', serial:'HP-LJP-ABJ-01', assigned:'Sandra Okoro', purchaseDate:'2022-06-10', cost:450, status:'Under Repair', condition:'Fair', warranty:'2024-06-10', lastMaint:'2024-01-15', nextMaint:'2025-01-15', supplier:'HP Nigeria', notes:'Paper feed issue.' },
-  { id:'VGA-0003', name:'Cisco Catalyst 2960 Switch', category:'IT & Technology', location:'Abuja', serial:'CC-2960-ABJ', assigned:'IT Department', purchaseDate:'2021-11-01', cost:800, status:'Active', condition:'Excellent', warranty:'2026-11-01', lastMaint:'2025-01-10', nextMaint:'2025-07-10', supplier:'Cisco', notes:'Core network switch.' },
-  { id:'VGA-0004', name:'MacBook Pro M2', category:'IT & Technology', location:'Glasgow', serial:'MB-M2-GLA-01', assigned:'Steve Gardyne', purchaseDate:'2023-09-20', cost:2200, status:'Active', condition:'Excellent', warranty:'2026-09-20', lastMaint:'2024-09-20', nextMaint:'2025-09-20', supplier:'Apple UK', notes:'JV Director machine.' },
-  { id:'VGA-0005', name:'Toyota Land Cruiser 200', category:'Vehicles', location:'Abuja', serial:'ABJ-412-KJA', assigned:'Field Operations', purchaseDate:'2020-01-05', cost:75000, status:'Active', condition:'Good', warranty:'2023-01-05', lastMaint:'2025-01-20', nextMaint:'2025-07-20', supplier:'Elizade Motors', notes:'Field operations vehicle.' },
-  { id:'VGA-0006', name:'Ford Transit Van', category:'Vehicles', location:'Glasgow', serial:'GLA-TR-2020', assigned:'Logistics', purchaseDate:'2020-08-12', cost:35000, status:'Active', condition:'Good', warranty:'2023-08-12', lastMaint:'2024-12-01', nextMaint:'2025-06-01', supplier:'Ford UK', notes:'UK office logistics.' },
-  { id:'VGA-0007', name:'Flammable Gas Detector', category:'Field Equipment', location:'Field', serial:'FGD-PORT-01', assigned:'Safety Officer', purchaseDate:'2022-04-18', cost:2500, status:'Active', condition:'Good', warranty:'2025-04-18', lastMaint:'2024-10-01', nextMaint:'2025-04-01', supplier:'Drager Nigeria', notes:'Calibration every 6 months.' },
-  { id:'VGA-0008', name:'PPE Kit — Full Set x10', category:'Field Equipment', location:'Field', serial:'PPE-FULL-010', assigned:'Field Team', purchaseDate:'2024-02-01', cost:3000, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2025-08-01', supplier:'Safety Plus Ltd', notes:'10 full PPE kits.' },
-  { id:'VGA-0009', name:'Office Generator (20KVA)', category:'Office & Facilities', location:'Abuja', serial:'GEN-20KVA-ABJ', assigned:'Facilities', purchaseDate:'2021-05-20', cost:8000, status:'Active', condition:'Fair', warranty:'2024-05-20', lastMaint:'2024-11-15', nextMaint:'2025-05-15', supplier:'Mikano International', notes:'Serviced every 6 months.' },
-  { id:'VGA-0010', name:'Conference Room Projector', category:'Office & Facilities', location:'Abuja', serial:'PROJ-CONF-01', assigned:'Admin', purchaseDate:'2022-07-30', cost:900, status:'Active', condition:'Good', warranty:'2025-07-30', lastMaint:'', nextMaint:'2025-06-01', supplier:'Sony Nigeria', notes:'4K laser projector.' },
-  { id:'VGA-0011', name:'energy-vg.com Domain License', category:'Intangible Assets', location:'Abuja', serial:'DOMAIN-VGE-01', assigned:'IT Department', purchaseDate:'2024-01-01', cost:50, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2026-01-01', supplier:'GoDaddy', notes:'Annual renewal Jan 2026.' },
-  { id:'VGA-0012', name:'Microsoft 365 — 10 Seats', category:'Intangible Assets', location:'Abuja', serial:'MS365-VGE-10', assigned:'All Staff', purchaseDate:'2024-06-01', cost:1800, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2025-06-01', supplier:'Microsoft', notes:'Annual subscription.' },
+  { id:'VGA-0001', name:'Dell Latitude 5520 Laptop', category:'IT & Technology', location:'Abuja', serial:'DL-552-ABJ-01', assigned:'Paul Tom', purchaseDate:'2023-03-15', cost:1200, status:'Active', condition:'Good', warranty:'2026-03-15', lastMaint:'2024-09-01', nextMaint:'2025-03-01', supplier:'Zinox Technologies', notes:'Primary laptop for MD.', history: [{ id: 'h1', timestamp: '2023-03-15T10:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0002', name:'HP LaserJet Pro Printer', category:'IT & Technology', location:'Abuja', serial:'HP-LJP-ABJ-01', assigned:'Sandra Okoro', purchaseDate:'2022-06-10', cost:450, status:'Under Repair', condition:'Fair', warranty:'2024-06-10', lastMaint:'2024-01-15', nextMaint:'2025-01-15', supplier:'HP Nigeria', notes:'Paper feed issue.', history: [{ id: 'h2', timestamp: '2022-06-10T09:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0003', name:'Cisco Catalyst 2960 Switch', category:'IT & Technology', location:'Abuja', serial:'CC-2960-ABJ', assigned:'IT Department', purchaseDate:'2021-11-01', cost:800, status:'Active', condition:'Excellent', warranty:'2026-11-01', lastMaint:'2025-01-10', nextMaint:'2025-07-10', supplier:'Cisco', notes:'Core network switch.', history: [{ id: 'h3', timestamp: '2021-11-01T08:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0004', name:'MacBook Pro M2', category:'IT & Technology', location:'Glasgow', serial:'MB-M2-GLA-01', assigned:'Steve Gardyne', purchaseDate:'2023-09-20', cost:2200, status:'Active', condition:'Excellent', warranty:'2026-09-20', lastMaint:'2024-09-20', nextMaint:'2025-09-20', supplier:'Apple UK', notes:'JV Director machine.', history: [{ id: 'h4', timestamp: '2023-09-20T11:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0005', name:'Toyota Land Cruiser 200', category:'Vehicles', location:'Abuja', serial:'ABJ-412-KJA', assigned:'Field Operations', purchaseDate:'2020-01-05', cost:75000, status:'Active', condition:'Good', warranty:'2023-01-05', lastMaint:'2025-01-20', nextMaint:'2025-07-20', supplier:'Elizade Motors', notes:'Field operations vehicle.', history: [{ id: 'h5', timestamp: '2020-01-05T07:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0006', name:'Ford Transit Van', category:'Vehicles', location:'Glasgow', serial:'GLA-TR-2020', assigned:'Logistics', purchaseDate:'2020-08-12', cost:35000, status:'Active', condition:'Good', warranty:'2023-08-12', lastMaint:'2024-12-01', nextMaint:'2025-06-01', supplier:'Ford UK', notes:'UK office logistics.', history: [{ id: 'h6', timestamp: '2020-08-12T12:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0007', name:'Flammable Gas Detector', category:'Field Equipment', location:'Field', serial:'FGD-PORT-01', assigned:'Safety Officer', purchaseDate:'2022-04-18', cost:2500, status:'Active', condition:'Good', warranty:'2025-04-18', lastMaint:'2024-10-01', nextMaint:'2025-04-01', supplier:'Drager Nigeria', notes:'Calibration every 6 months.', history: [{ id: 'h7', timestamp: '2022-04-18T14:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0008', name:'PPE Kit — Full Set x10', category:'Field Equipment', location:'Field', serial:'PPE-FULL-010', assigned:'Field Team', purchaseDate:'2024-02-01', cost:3000, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2025-08-01', supplier:'Safety Plus Ltd', notes:'10 full PPE kits.', history: [{ id: 'h8', timestamp: '2024-02-01T15:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0009', name:'Office Generator (20KVA)', category:'Office & Facilities', location:'Abuja', serial:'GEN-20KVA-ABJ', assigned:'Facilities', purchaseDate:'2021-05-20', cost:8000, status:'Active', condition:'Fair', warranty:'2024-05-20', lastMaint:'2024-11-15', nextMaint:'2025-05-15', supplier:'Mikano International', notes:'Serviced every 6 months.', history: [{ id: 'h9', timestamp: '2021-05-20T16:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0010', name:'Conference Room Projector', category:'Office & Facilities', location:'Abuja', serial:'PROJ-CONF-01', assigned:'Admin', purchaseDate:'2022-07-30', cost:900, status:'Active', condition:'Good', warranty:'2025-07-30', lastMaint:'', nextMaint:'2025-06-01', supplier:'Sony Nigeria', notes:'4K laser projector.', history: [{ id: 'h10', timestamp: '2022-07-30T10:30:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0011', name:'energy-vg.com Domain License', category:'Intangible Assets', location:'Abuja', serial:'DOMAIN-VGE-01', assigned:'IT Department', purchaseDate:'2024-01-01', cost:50, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2026-01-01', supplier:'GoDaddy', notes:'Annual renewal Jan 2026.', history: [{ id: 'h11', timestamp: '2024-01-01T00:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
+  { id:'VGA-0012', name:'Microsoft 365 — 10 Seats', category:'Intangible Assets', location:'Abuja', serial:'MS365-VGE-10', assigned:'All Staff', purchaseDate:'2024-06-01', cost:1800, status:'Active', condition:'Excellent', warranty:'', lastMaint:'', nextMaint:'2025-06-01', supplier:'Microsoft', notes:'Annual subscription.', history: [{ id: 'h12', timestamp: '2024-06-01T09:00:00Z', action: 'Created', user: 'Admin', details: 'Initial registration' }] },
 ];
 
 // --- Helper Functions ---
+const NGN_TO_GBP = 0.0005; // 1 GBP = 2000 NGN
+
 const fmtMoney = (n: number) => {
   if (n >= 1e6) return '₦' + (n/1e6).toFixed(1) + 'M';
   if (n >= 1000) return '₦' + (n/1000).toFixed(1) + 'K';
   return '₦' + Math.round(n).toLocaleString();
+};
+
+const fmtGBP = (n: number) => {
+  const gbp = n * NGN_TO_GBP;
+  if (gbp >= 1e6) return '£' + (gbp/1e6).toFixed(1) + 'M';
+  if (gbp >= 1000) return '£' + (gbp/1000).toFixed(1) + 'K';
+  if (gbp < 1 && gbp > 0) return '£' + gbp.toFixed(2);
+  return '£' + Math.round(gbp).toLocaleString();
 };
 
 const calcVal = (cost: number, pd: string) => {
@@ -123,6 +150,25 @@ export default function App() {
     return saved ? JSON.parse(saved) : INITIAL_ASSETS;
   });
   const [view, setView] = useState<View>('dashboard');
+  const [viewHistory, setViewHistory] = useState<View[]>([]);
+
+  const navigateTo = (newView: View) => {
+    if (newView !== view) {
+      setViewHistory(prev => [...prev, view]);
+      setView(newView);
+    }
+  };
+
+  const goBack = () => {
+    if (viewHistory.length > 0) {
+      const prevView = viewHistory[viewHistory.length - 1];
+      setViewHistory(prev => prev.slice(0, -1));
+      setView(prevView);
+    } else {
+      setView('dashboard');
+    }
+  };
+  const [staffSearch, setStaffSearch] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterChip, setFilterChip] = useState('all');
   const [locFilter, setLocFilter] = useState('all');
@@ -134,6 +180,8 @@ export default function App() {
   const [assetToDelete, setAssetToDelete] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [editingAsset, setEditingAsset] = useState<Partial<Asset> | null>(null);
+  const [checkoutPerson, setCheckoutPerson] = useState('');
+  const [detailTab, setDetailTab] = useState<'details' | 'history' | 'qr'>('details');
   const [toast, setToast] = useState<{ msg: string; type?: 'error' } | null>(null);
   const [displayCount, setDisplayCount] = useState(12);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -212,6 +260,21 @@ export default function App() {
     }).filter(Boolean).sort((a, b) => a!.days - b!.days);
   }, [assets, locFilter]);
 
+  const staffList = useMemo(() => {
+    const map: Record<string, { name: string; count: number; assets: Asset[] }> = {};
+    assets.forEach(a => {
+      const name = a.assigned || 'Unassigned';
+      if (!map[name]) map[name] = { name, count: 0, assets: [] };
+      map[name].count++;
+      map[name].assets.push(a);
+    });
+    let list = Object.values(map).sort((a, b) => b.count - a.count);
+    if (staffSearch) {
+      list = list.filter(s => s.name.toLowerCase().includes(staffSearch.toLowerCase()));
+    }
+    return list;
+  }, [assets, staffSearch]);
+
   const handleAddAsset = () => {
     setEditingAsset({
       status: 'Active',
@@ -250,16 +313,107 @@ export default function App() {
       return;
     }
 
+    const timestamp = new Date().toISOString();
+    const user = 'Admin';
+
     if (editingAsset.id) {
-      setAssets(prev => prev.map(a => a.id === editingAsset.id ? (editingAsset as Asset) : a));
+      const original = assets.find(a => a.id === editingAsset.id);
+      const changes: string[] = [];
+      if (original) {
+        if (original.status !== editingAsset.status) changes.push(`Status: ${original.status} → ${editingAsset.status}`);
+        if (original.location !== editingAsset.location) changes.push(`Location: ${original.location} → ${editingAsset.location}`);
+        if (original.assigned !== editingAsset.assigned) changes.push(`Assigned: ${original.assigned || 'None'} → ${editingAsset.assigned || 'None'}`);
+      }
+
+      const newHistory: HistoryEntry = {
+        id: `h-${Date.now()}`,
+        timestamp,
+        action: 'Updated',
+        user,
+        details: changes.length > 0 ? `Modified: ${changes.join(', ')}` : 'General update'
+      };
+
+      setAssets(prev => prev.map(a => a.id === editingAsset.id ? { 
+        ...(editingAsset as Asset), 
+        history: [newHistory, ...(a.history || [])] 
+      } : a));
       showToast('Asset updated successfully');
     } else {
       const newId = `VGA-${String(Math.max(0, ...assets.map(a => parseInt(a.id.split('-')[1]))) + 1).padStart(4, '0')}`;
-      setAssets(prev => [...prev, { ...editingAsset, id: newId } as Asset]);
+      const initialHistory: HistoryEntry = {
+        id: `h-${Date.now()}`,
+        timestamp,
+        action: 'Created',
+        user,
+        details: 'Initial registration'
+      };
+      setAssets(prev => [...prev, { 
+        ...editingAsset, 
+        id: newId, 
+        history: [initialHistory] 
+      } as Asset]);
       showToast(`Asset ${newId} added successfully`);
     }
     setIsAddModalOpen(false);
     setEditingAsset(null);
+  };
+
+  const handleCheckOut = (asset: Asset, person: string) => {
+    if (!person) {
+      showToast('Please specify who is checking out', 'error');
+      return;
+    }
+    const timestamp = new Date().toISOString();
+    const historyEntry: HistoryEntry = {
+      id: `h-${Date.now()}`,
+      timestamp,
+      action: 'Checked Out',
+      user: 'Admin',
+      details: `Checked out to ${person}`
+    };
+    setAssets(prev => prev.map(a => a.id === asset.id ? {
+      ...a,
+      assigned: person,
+      lastCheckedOut: timestamp,
+      history: [historyEntry, ...(a.history || [])]
+    } : a));
+    setSelectedAsset(prev => prev ? {
+      ...prev,
+      assigned: person,
+      lastCheckedOut: timestamp,
+      history: [historyEntry, ...(prev.history || [])]
+    } : null);
+    showToast(`Checked out to ${person}`);
+  };
+
+  const handleCheckIn = (asset: Asset) => {
+    const timestamp = new Date().toISOString();
+    const historyEntry: HistoryEntry = {
+      id: `h-${Date.now()}`,
+      timestamp,
+      action: 'Checked In',
+      user: 'Admin',
+      details: `Checked in from ${asset.assigned}`
+    };
+    setAssets(prev => prev.map(a => a.id === asset.id ? {
+      ...a,
+      assigned: '',
+      lastCheckedIn: timestamp,
+      history: [historyEntry, ...(a.history || [])]
+    } : a));
+    setSelectedAsset(prev => prev ? {
+      ...prev,
+      assigned: '',
+      lastCheckedIn: timestamp,
+      history: [historyEntry, ...(prev.history || [])]
+    } : null);
+    showToast(`Checked in successfully`);
+  };
+
+  const handleCloseDetail = () => {
+    setIsDetailModalOpen(false);
+    setDetailTab('details');
+    setCheckoutPerson('');
   };
 
   const exportCSV = () => {
@@ -279,7 +433,7 @@ export default function App() {
   };
 
   const handleStatClick = (type: string) => {
-    setView('assets');
+    navigateTo('assets');
     setSort('default');
     if (type === 'total') setFilterChip('all');
     if (type === 'active') setFilterChip('status:Active');
@@ -291,7 +445,7 @@ export default function App() {
   };
 
   const handleCategoryClick = (cat: string) => {
-    setView('assets');
+    navigateTo('assets');
     setFilterChip(cat);
   };
 
@@ -312,7 +466,7 @@ export default function App() {
   const handleDrillDownLoc = (loc: string) => {
     setLocFilter('all');
     setFilterChip(`loc:${loc}`);
-    setView('assets');
+    navigateTo('assets');
     setSort('default');
   };
 
@@ -321,6 +475,20 @@ export default function App() {
       {/* --- Topbar --- */}
       <header className="topbar">
         <div className="topbar-brand">
+          <AnimatePresence>
+            {view !== 'dashboard' && (
+              <motion.button 
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                onClick={goBack} 
+                className="back-btn"
+                aria-label="Go Back"
+              >
+                <ChevronLeft size={20} />
+              </motion.button>
+            )}
+          </AnimatePresence>
           <div className="logo-badge">
             <div className="logo-dot" />
             <span>VG ENERGY</span>
@@ -331,7 +499,7 @@ export default function App() {
           <button onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} className="icon-btn" title="Toggle Theme">
             {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
           </button>
-          <button onClick={() => { setView('assets'); setTimeout(() => document.getElementById('search-input')?.focus(), 100); }} className="icon-btn">
+          <button onClick={() => { navigateTo('assets'); setTimeout(() => document.getElementById('search-input')?.focus(), 100); }} className="icon-btn">
             <Search size={18} />
           </button>
           <button onClick={() => setIsDrawerOpen(true)} className="icon-btn">
@@ -375,7 +543,12 @@ export default function App() {
                 </div>
                 <div className="stat-card value" onClick={() => handleStatClick('value')}>
                   <div className="stat-label">Asset Value</div>
-                  <div className="stat-value">{fmtMoney(stats.value)}</div>
+                  <div className="stat-value">
+                    <div className="flex flex-col">
+                      <span>{fmtMoney(stats.value)}</span>
+                      <span className="text-xs opacity-50 font-normal gbp-secondary">{fmtGBP(stats.value)}</span>
+                    </div>
+                  </div>
                   <div className="stat-sub">Current book value</div>
                   <div className="stat-icon"><DollarSign size={24} /></div>
                 </div>
@@ -477,6 +650,111 @@ export default function App() {
                   })}
                 </div>
               </div>
+
+              <div className="panel">
+                <div className="sec-header">
+                  <div className="sec-title">Staff Overview</div>
+                  <div className="sec-count">{staffList.length}</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {staffList.slice(0, 4).map(staff => (
+                    <button 
+                      key={staff.name}
+                      onClick={() => { navigateTo('staff'); setStaffSearch(staff.name); }}
+                      className="cat-item"
+                    >
+                      <div className="cat-icon">👤</div>
+                      <div className="cat-info">
+                        <div className="cat-name">{staff.name}</div>
+                        <div className="cat-count">{staff.count} device{staff.count !== 1 ? 's' : ''}</div>
+                      </div>
+                      <div className="cat-num">{staff.count}</div>
+                    </button>
+                  ))}
+                </div>
+                <button 
+                  onClick={() => navigateTo('staff')}
+                  className="w-full mt-4 py-2 rounded-xl bg-surface hover:bg-accent hover:text-white text-xs font-bold transition-all flex items-center justify-center gap-2"
+                >
+                  View Full Staff Directory <ChevronRight size={14} />
+                </button>
+              </div>
+            </motion.div>
+          ) : view === 'staff' ? (
+            <motion.div 
+              key="staff"
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              className="view active space-y-6"
+            >
+              <div className="flex items-center justify-between">
+                <h1 className="text-2xl font-bold tracking-tight">Staff Directory</h1>
+                <div className="text-xs font-mono opacity-50 uppercase tracking-widest">
+                  {staffList.length} Personnel
+                </div>
+              </div>
+
+              <div className="search-bar">
+                <span className="text-slate-400"><Search size={18} /></span>
+                <input 
+                  type="text" 
+                  placeholder="Search staff members..." 
+                  className="search-input"
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  autoComplete="off"
+                />
+                {staffSearch && (
+                  <button onClick={() => setStaffSearch('')} className="text-slate-400 hover:text-slate-600">
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {staffList.map(staff => (
+                  <div key={staff.name} className="asset-card p-5 space-y-4">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-accent/10 text-accent flex items-center justify-center shadow-sm">
+                          <User size={24} />
+                        </div>
+                        <div>
+                          <div className="text-lg font-bold">{staff.name}</div>
+                          <div className="text-xs opacity-60">{staff.count} {staff.count === 1 ? 'Device' : 'Devices'} Assigned</div>
+                        </div>
+                      </div>
+                    </div>
+                    
+                    <div className="space-y-2 pt-2 border-t border-surface">
+                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-40">Assigned Equipment</div>
+                      <div className="flex flex-wrap gap-2">
+                        {staff.assets.map(a => (
+                          <div 
+                            key={a.id} 
+                            onClick={() => { setSelectedAsset(a); setIsDetailModalOpen(true); }}
+                            className="px-2 py-1 rounded-lg bg-surface text-[11px] font-medium border border-transparent hover:border-accent cursor-pointer transition-colors"
+                          >
+                            {a.name}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button 
+                      onClick={() => {
+                        setSearchQuery(staff.name);
+                        navigateTo('assets');
+                        setFilterChip('all');
+                      }}
+                      className="w-full py-2 rounded-xl bg-surface hover:bg-accent hover:text-white text-xs font-bold transition-all flex items-center justify-center gap-2"
+                    >
+                      View All in Register <ChevronRight size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </motion.div>
           ) : (
             <motion.div 
@@ -559,17 +837,17 @@ export default function App() {
 
       {/* --- Bottom Nav --- */}
       <nav className="bottom-nav">
-        <div className={`nav-tab ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { setView('dashboard'); setLocFilter('all'); }}>
+        <div className={`nav-tab ${view === 'dashboard' ? 'active' : ''}`} onClick={() => { navigateTo('dashboard'); setLocFilter('all'); }}>
           <div className="tab-icon"><LayoutGrid size={22} /></div>
           <div>Dashboard</div>
         </div>
-        <div className={`nav-tab ${view === 'assets' && filterChip !== 'status:Attention' && filterChip !== 'alerts' ? 'active' : ''}`} onClick={() => { setView('assets'); setFilterChip('all'); setSort('default'); }}>
+        <div className={`nav-tab ${view === 'assets' && filterChip !== 'status:Attention' && filterChip !== 'alerts' ? 'active' : ''}`} onClick={() => { navigateTo('assets'); setFilterChip('all'); setSort('default'); }}>
           <div className="tab-icon"><FileText size={22} /></div>
           <div>Assets</div>
         </div>
-        <div className={`nav-tab ${view === 'assets' && filterChip === 'alerts' ? 'active' : ''}`} onClick={() => { setView('assets'); setFilterChip('alerts'); setSort('default'); }}>
-          <div className="tab-icon"><Bell size={22} /></div>
-          <div>Alerts</div>
+        <div className={`nav-tab ${view === 'staff' ? 'active' : ''}`} onClick={() => { navigateTo('staff'); setStaffSearch(''); }}>
+          <div className="tab-icon"><User size={22} /></div>
+          <div>Staff</div>
         </div>
         <div className="nav-tab" onClick={() => setIsDrawerOpen(true)}>
           <div className="tab-icon"><Menu size={22} /></div>
@@ -584,6 +862,8 @@ export default function App() {
         onLocFilter={handleLocFilter}
         onAdd={handleAddAsset}
         onExport={exportCSV}
+        onViewChange={navigateTo}
+        onPrintLabels={() => window.print()}
       />
 
       <Modal 
@@ -767,34 +1047,144 @@ export default function App() {
 
       <Modal 
         isOpen={isDetailModalOpen} 
-        onClose={() => setIsDetailModalOpen(false)} 
+        onClose={handleCloseDetail} 
         title="Asset Details"
       >
         {selectedAsset && (
-          <div className="space-y-1">
-            <div className="detail-row">
-              <span className="detail-label">Asset ID</span>
-              <span className="detail-value font-mono text-accent font-bold">{selectedAsset.id}</span>
+          <div className="space-y-4">
+            {/* Tabs */}
+            <div className="detail-tabs">
+              <button 
+                className={`detail-tab ${detailTab === 'details' ? 'active' : ''}`}
+                onClick={() => setDetailTab('details')}
+              >
+                <Info size={14} /> Details
+              </button>
+              <button 
+                className={`detail-tab ${detailTab === 'history' ? 'active' : ''}`}
+                onClick={() => setDetailTab('history')}
+              >
+                <History size={14} /> History
+              </button>
+              <button 
+                className={`detail-tab ${detailTab === 'qr' ? 'active' : ''}`}
+                onClick={() => setDetailTab('qr')}
+              >
+                <QrCode size={14} /> QR Code
+              </button>
             </div>
-            <DetailRow label="Name" value={selectedAsset.name} />
-            <DetailRow label="Category" value={selectedAsset.category} />
-            <DetailRow label="Location" value={selectedAsset.location} />
-            <DetailRow label="Status" value={selectedAsset.status} />
-            <DetailRow label="Condition" value={selectedAsset.condition} />
-            <DetailRow label="Assigned To" value={selectedAsset.assigned || '—'} />
-            <DetailRow label="Purchase Date" value={fmtDate(selectedAsset.purchaseDate)} />
-            <DetailRow label="Purchase Cost" value={fmtMoney(selectedAsset.cost)} />
-            <DetailRow label="Current Value" value={fmtMoney(calcVal(selectedAsset.cost, selectedAsset.purchaseDate))} />
-            <DetailRow label="Next Maintenance" value={fmtDate(selectedAsset.nextMaint)} />
-            {selectedAsset.notes && (
-              <div className="py-3">
-                <div className="detail-label mb-1">Notes</div>
-                <div className="text-sm opacity-70 leading-relaxed">{selectedAsset.notes}</div>
+
+            {detailTab === 'details' && (
+              <div className="space-y-1">
+                <div className="detail-row">
+                  <span className="detail-label">Asset ID</span>
+                  <span className="detail-value font-mono text-accent font-bold">{selectedAsset.id}</span>
+                </div>
+                <DetailRow label="Name" value={selectedAsset.name} />
+                <DetailRow label="Category" value={selectedAsset.category} />
+                <DetailRow label="Location" value={selectedAsset.location} />
+                <DetailRow label="Status" value={selectedAsset.status} />
+                <DetailRow label="Condition" value={selectedAsset.condition} />
+                <DetailRow label="Assigned To" value={selectedAsset.assigned || '—'} />
+                <DetailRow label="Purchase Date" value={fmtDate(selectedAsset.purchaseDate)} />
+                <DetailRow label="Purchase Cost" amount={selectedAsset.cost} />
+                <DetailRow label="Current Value" amount={calcVal(selectedAsset.cost, selectedAsset.purchaseDate)} />
+                <DetailRow label="Next Maintenance" value={fmtDate(selectedAsset.nextMaint)} />
+                
+                {/* Check-in / Check-out Flow */}
+                <div className="checkout-box">
+                  <div className="checkout-title">
+                    {selectedAsset.assigned ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                    {selectedAsset.assigned ? 'Check-in Asset' : 'Check-out Asset'}
+                  </div>
+                  {!selectedAsset.assigned ? (
+                    <div className="space-y-3">
+                      <div className="form-group">
+                        <label className="text-xs font-bold opacity-50 uppercase">Assign to Staff Member</label>
+                        <input 
+                          type="text" 
+                          className="input" 
+                          placeholder="Enter staff name..."
+                          value={checkoutPerson}
+                          onChange={(e) => setCheckoutPerson(e.target.value)}
+                        />
+                      </div>
+                      <button 
+                        onClick={() => handleCheckOut(selectedAsset, checkoutPerson)}
+                        className="btn btn-primary w-full"
+                      >
+                        Check Out Now
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-sm opacity-70">Currently assigned to <strong>{selectedAsset.assigned}</strong>.</p>
+                      <button 
+                        onClick={() => handleCheckIn(selectedAsset)}
+                        className="btn btn-accent w-full"
+                      >
+                        Confirm Check-in
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {selectedAsset.notes && (
+                  <div className="py-3">
+                    <div className="detail-label mb-1">Notes</div>
+                    <div className="text-sm opacity-70 leading-relaxed">{selectedAsset.notes}</div>
+                  </div>
+                )}
               </div>
             )}
+
+            {detailTab === 'history' && (
+              <div className="history-list">
+                {selectedAsset.history?.map((entry) => (
+                  <div key={entry.id} className="history-item">
+                    <div className="history-icon">
+                      <Clock size={14} />
+                    </div>
+                    <div className="history-content">
+                      <div className="history-header">
+                        <span className="history-action">{entry.action}</span>
+                        <span className="history-time">{fmtDate(entry.timestamp)}</span>
+                      </div>
+                      <div className="history-details">{entry.details}</div>
+                      <div className="history-user">by {entry.user}</div>
+                    </div>
+                  </div>
+                ))}
+                {(!selectedAsset.history || selectedAsset.history.length === 0) && (
+                  <div className="text-center py-8 opacity-50 text-sm italic">No history recorded yet.</div>
+                )}
+              </div>
+            )}
+
+            {detailTab === 'qr' && (
+              <div className="qr-container">
+                <QRCodeSVG 
+                  value={`${window.location.origin}/asset/${selectedAsset.id}`} 
+                  size={180}
+                  level="H"
+                  includeMargin={true}
+                />
+                <div className="qr-label">{selectedAsset.id}</div>
+                <p className="text-[10px] opacity-40 mt-4 text-center max-w-[200px]">
+                  Scan to view asset details or perform quick check-in/out
+                </p>
+                <button 
+                  onClick={() => window.print()} 
+                  className="btn btn-ghost btn-sm mt-6 gap-2"
+                >
+                  <Printer size={14} /> Print Label
+                </button>
+              </div>
+            )}
+
             <div className="modal-footer px-0 pt-4">
-              <button onClick={() => setIsDetailModalOpen(false)} className="btn btn-ghost">Close</button>
-              <button onClick={() => handleEditAsset(selectedAsset)} className="btn btn-primary">Edit</button>
+              <button onClick={handleCloseDetail} className="btn btn-ghost">Close</button>
+              <button onClick={() => { handleEditAsset(selectedAsset); setIsDetailModalOpen(false); }} className="btn btn-primary">Edit</button>
             </div>
           </div>
         )}
@@ -821,7 +1211,10 @@ function AssetCard({ asset, onView, onEdit, onDelete }: any) {
   return (
     <div className={`asset-card status-${statusKey}`} onClick={onView}>
       <div className="ac-top">
-        <div className="ac-name">{asset.name}</div>
+        <div className="flex items-center gap-2">
+          <div className="ac-name">{asset.name}</div>
+          <QrCode size={12} className="opacity-30" />
+        </div>
         <div className="ac-id">{asset.id}</div>
       </div>
       <div className="ac-tags">
@@ -829,9 +1222,16 @@ function AssetCard({ asset, onView, onEdit, onDelete }: any) {
         <span className={`tag tag-loc-${asset.location}`}>{asset.location}</span>
         <span className={`tag tag-status-${statusKey}`}>{asset.status}</span>
       </div>
+      <div className="flex items-center gap-2 px-4 py-2 opacity-60 text-[11px] font-medium border-t border-surface">
+        <User size={12} className="text-accent" />
+        <span>{asset.assigned || 'Unassigned'}</span>
+      </div>
       <div className="ac-bottom">
         <div>
-          <div className="ac-value" style={{ color: valColor }}>{fmtMoney(calcVal(asset.cost, asset.purchaseDate))}</div>
+          <div className="ac-price-group">
+            <div className="ac-value" style={{ color: valColor }}>{fmtMoney(calcVal(asset.cost, asset.purchaseDate))}</div>
+            <div className="ac-sub-value gbp-secondary">{fmtGBP(calcVal(asset.cost, asset.purchaseDate))}</div>
+          </div>
           <div className="ac-assigned">{asset.assigned || 'Unassigned'}</div>
         </div>
         <div className={`ac-maint ${maintClass}`}>
@@ -858,11 +1258,18 @@ function AssetCard({ asset, onView, onEdit, onDelete }: any) {
   );
 }
 
-function DetailRow({ label, value }: { label: string, value: string }) {
+function DetailRow({ label, value, amount }: { label: string, value?: string, amount?: number }) {
   return (
     <div className="detail-row">
       <span className="detail-label">{label}</span>
-      <span className="detail-value">{value}</span>
+      <span className="detail-value">
+        {amount !== undefined ? (
+          <div className="flex flex-col items-end">
+            <span className="font-bold">{fmtMoney(amount)}</span>
+            <span className="text-[10px] opacity-50 font-normal gbp-secondary">{fmtGBP(amount)}</span>
+          </div>
+        ) : value}
+      </span>
     </div>
   );
 }
@@ -890,7 +1297,7 @@ function Modal({ isOpen, onClose, title, children }: any) {
   );
 }
 
-function Drawer({ isOpen, onClose, onLocFilter, onAdd, onExport }: any) {
+function Drawer({ isOpen, onClose, onLocFilter, onAdd, onExport, onViewChange, onPrintLabels }: any) {
   return (
     <>
       <div className={`drawer-overlay ${isOpen ? 'open' : ''}`} onClick={onClose} />
@@ -901,6 +1308,22 @@ function Drawer({ isOpen, onClose, onLocFilter, onAdd, onExport }: any) {
         </div>
         
         <div className="flex-1 overflow-y-auto">
+          <div className="drawer-section">
+            <div className="drawer-label">Navigation</div>
+            <div className="drawer-item" onClick={() => { onViewChange('dashboard'); onClose(); }}>
+              <LayoutGrid size={16} />
+              <span>Dashboard</span>
+            </div>
+            <div className="drawer-item" onClick={() => { onViewChange('assets'); onClose(); }}>
+              <FileText size={16} />
+              <span>Asset Register</span>
+            </div>
+            <div className="drawer-item" onClick={() => { onViewChange('staff'); onClose(); }}>
+              <User size={16} />
+              <span>Staff Directory</span>
+            </div>
+          </div>
+
           <div className="drawer-section">
             <div className="drawer-label">Filter by Location</div>
             <div className="drawer-item" onClick={() => onLocFilter('all')}>
@@ -924,6 +1347,10 @@ function Drawer({ isOpen, onClose, onLocFilter, onAdd, onExport }: any) {
             <div className="drawer-item" onClick={() => { onExport(); onClose(); }}>
               <Download size={16} />
               <span>Export CSV</span>
+            </div>
+            <div className="drawer-item" onClick={() => { onPrintLabels(); onClose(); }}>
+              <QrCode size={16} />
+              <span>Print QR Labels</span>
             </div>
             <div className="drawer-item" onClick={() => { window.print(); onClose(); }}>
               <Printer size={16} />
